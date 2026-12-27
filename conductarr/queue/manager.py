@@ -67,6 +67,13 @@ class NzoEntry:
     covered_ids: list[str] = field(default_factory=list)
     """All movie/episode ids this job downloads (several for season packs)."""
     resolved_at: float = field(default_factory=time.monotonic)
+    episode_order: tuple[int, int, int] | None = None
+
+    def needs_refresh(self, now: float) -> bool:
+        missing_episode = self.source == "sonarr" and self.episode_order is None
+        return (self.unknown or missing_episode) and (
+            now - self.resolved_at >= UNKNOWN_RETRY_SECONDS
+        )
 
 
 @dataclass
@@ -145,6 +152,8 @@ class QueueManager:
                 virtual_queue=job_map.get("virtual_queue") or item.virtual_queue,
                 tags=item.tags,
                 conductarr_grab=item.metadata.get("upgrade_grabbed") is True,
+                # Episode numbers aren't persisted. Refresh on the first poll.
+                resolved_at=float("-inf"),
             )
         self._paused_by_us = await self._repo.get_paused_jobs()
         _LOGGER.debug(
@@ -222,11 +231,7 @@ class QueueManager:
         todo = [
             s.nzo_id
             for s in slots
-            if s.nzo_id not in self.entries
-            or (
-                self.entries[s.nzo_id].unknown
-                and now - self.entries[s.nzo_id].resolved_at >= UNKNOWN_RETRY_SECONDS
-            )
+            if s.nzo_id not in self.entries or self.entries[s.nzo_id].needs_refresh(now)
         ]
         if todo:
             # One download (e.g. a season pack) can have several queue records.
@@ -240,8 +245,22 @@ class QueueManager:
                 except Exception as exc:
                     _LOGGER.warning("Failed to fetch %s queue: %s", source, exc)
             for nzo_id in todo:
+                cached = self.entries.get(nzo_id)
+                if cached and cached.source == "sonarr":
+                    records = arr_queues.get("sonarr", {}).get(nzo_id, [])
+                    cached.episode_order = self._episode_order(records)
+                    cached.resolved_at = now
+                    continue
                 self.entries[nzo_id] = await self._resolve_one(nzo_id, arr_queues)
         return {s.nzo_id: self.entries[s.nzo_id] for s in slots}
+
+    @staticmethod
+    def _episode_order(records: list[ArrQueueItem]) -> tuple[int, int, int] | None:
+        # A multi-episode download takes the position of its earliest episode.
+        return min(
+            (q.episode_order for q in records if q.episode_order is not None),
+            default=None,
+        )
 
     async def _resolve_one(
         self, nzo_id: str, arr_queues: dict[str, dict[str, list[ArrQueueItem]]]
@@ -316,6 +335,7 @@ class QueueManager:
             tags=tags,
             conductarr_grab=conductarr_grab,
             covered_ids=covered_ids,
+            episode_order=self._episode_order(queue_items),
         )
 
     async def _build_assign_context(
@@ -491,6 +511,20 @@ class QueueManager:
             s.nzo_id
             for s in sorted(current_slots, key=lambda s: self._sort_key(s, entries))
         ]
+        # Only exchange positions belonging to the same season and queue.
+        groups: dict[tuple[str | None, int, int], list[int]] = {}
+        for i, job in enumerate(desired):
+            entry = entries[job]
+            if entry.episode_order is not None:
+                series, season, _ = entry.episode_order
+                groups.setdefault((entry.virtual_queue, series, season), []).append(i)
+        for positions in groups.values():
+            jobs = sorted(
+                (desired[i] for i in positions),
+                key=lambda job: entries[job].episode_order or (),
+            )
+            for i, job in zip(positions, jobs, strict=True):
+                desired[i] = job
         current = [s.nzo_id for s in current_slots]
 
         if desired != current:

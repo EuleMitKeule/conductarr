@@ -100,7 +100,7 @@ Two independent loops run every `poll_interval`:
 1. Read the SABnzbd queue.
 2. Map new `nzo_id`s to Radarr/Sonarr items via their queues (one fetch per cycle).  Jobs that could not be mapped are retried every minute.
 3. Finalise jobs that left the queue once SABnzbd history reports `Completed`/`Failed` (post-processing is waited for).  Jobs deleted without history are released after 30 minutes.
-4. Reorder by virtual-queue rank and keep one job active.
+4. Reorder by virtual-queue rank and keep one job active. Within each queue, Sonarr downloads for the same series and season are ordered by episode number. Multi-episode downloads use their earliest episode. Missing episodes do not block later ones.
 
 **Upgrade loop** (per upgrade queue)
 

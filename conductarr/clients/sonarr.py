@@ -24,6 +24,9 @@ class SonarrClient(ArrClient):
     def _queue_media_key(self) -> str:
         return "episodeId"
 
+    def _queue_params(self) -> dict[str, Any]:
+        return {"includeEpisode": "true"}
+
     def _manual_import_file(self, item: dict[str, Any]) -> dict[str, Any] | None:
         series = item.get("series") or {}
         episode_ids = [

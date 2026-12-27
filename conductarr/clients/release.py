@@ -52,6 +52,8 @@ class ArrQueueItem:
     media_id: int  # movie_id (Radarr) or episode_id (Sonarr)
     title: str
     protocol: str = ""
+    episode_order: tuple[int, int, int] | None = None
+    """Sonarr series ID, season number and episode number."""
 
 
 @dataclass(frozen=True, slots=True)

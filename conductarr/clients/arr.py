@@ -271,12 +271,20 @@ class ArrClient(ABC):
             media_id = record.get(self._queue_media_key())
             if not download_id or not media_id:
                 continue
+            episode = record.get("episode") or {}
+            series = record.get("seriesId")
+            season = episode.get("seasonNumber")
+            number = episode.get("episodeNumber")
+            order = None
+            if series and season is not None and number is not None:
+                order = (int(series), int(season), int(number))
             items.append(
                 ArrQueueItem(
                     download_id=str(download_id),
                     media_id=int(media_id),
                     title=str(record.get("title", "")),
                     protocol=str(record.get("protocol") or "").lower(),
+                    episode_order=order,
                 )
             )
         return items

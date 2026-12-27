@@ -35,7 +35,17 @@ class Harness:
     repo: QueueRepository
     sab: FakeSab
     radarr: FakeArr
+    sonarr: FakeArr
     manager: QueueManager
+
+    def episode(self, job: str, number: int, series: int = 1, season: int = 1) -> None:
+        if job not in self.sab.order:
+            self.sab.add(job)
+        media_id = len(self.sonarr.queue) + 1
+        self.sonarr.add_media(media_id, tags=["request"], has_file=False)
+        self.sonarr.queue.append(
+            ArrQueueItem(job, media_id, job, episode_order=(series, season, number))
+        )
 
     def arr_job(
         self, nzo_id: str, movie_id: int, tags: list[str] | None = None, **media: Any
@@ -53,8 +63,9 @@ async def _build(**overrides: Any) -> Harness:
     repo = QueueRepository(db)
     sab = FakeSab()
     radarr = FakeRadarr()
-    arr: dict[str, ArrClient] = {"radarr": radarr, "sonarr": FakeSonarr()}
-    return Harness(db, repo, sab, radarr, QueueManager(config, repo, sab, arr))
+    sonarr = FakeSonarr()
+    arr: dict[str, ArrClient] = {"radarr": radarr, "sonarr": sonarr}
+    return Harness(db, repo, sab, radarr, sonarr, QueueManager(config, repo, sab, arr))
 
 
 @pytest_asyncio.fixture
@@ -79,6 +90,40 @@ async def _grabbed_item(h: Harness, movie_id: int) -> QueueItem:
 # ---------------------------------------------------------------------------
 # Ordering
 # ---------------------------------------------------------------------------
+
+
+async def test_episode_downloads_follow_numeric_order(h: Harness) -> None:
+    h.episode("ten", 10)
+    h.episode("two", 2)
+    h.episode("one", 1)
+    for job in ("one", "two", "ten"):
+        await h.manager.run_cycle()
+        assert h.sab.order[0] == job
+        assert h.sab.status_of(job) == "Downloading"
+        assert all(j.status == "Paused" for j in h.sab.jobs[1:])
+        h.sab.finish(job)
+
+
+async def test_order_only_changes_matching_season_slots(h: Harness) -> None:
+    h.episode("three", 3)
+    h.arr_job("movie", 1, tags=["request"], has_file=False)
+    h.episode("other", 7, series=2)
+    h.episode("another season", 4, season=2)
+    h.episode("pack", 5)
+    h.episode("pack", 1)
+    await h.manager.run_cycle()
+    assert h.sab.order == ["pack", "movie", "other", "another season", "three"]
+
+
+async def test_late_first_episode_preempts_after_restart(h: Harness) -> None:
+    h.episode("two", 2)
+    await h.manager.run_cycle()
+    restarted = QueueManager(make_config(), h.repo, h.sab, {"sonarr": h.sonarr})
+    await restarted.load_state()
+    h.episode("one", 1)
+    await restarted.run_cycle()
+    assert h.sab.order == ["one", "two"]
+    assert h.sab.status_of("two") == "Paused"
 
 
 async def test_request_moves_above_upgrade_and_unknown(h: Harness) -> None:

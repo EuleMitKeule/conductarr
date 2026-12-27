@@ -260,11 +260,20 @@ class TestSonarr:
             _url(SONARR, "queue"),
             payload={
                 "totalRecords": 1,
-                "records": [{"downloadId": "nzo_1", "episodeId": 42, "seriesId": 3}],
+                "records": [
+                    {
+                        "downloadId": "nzo_1",
+                        "episodeId": 42,
+                        "seriesId": 3,
+                        "episode": {"seasonNumber": 0, "episodeNumber": 10},
+                    }
+                ],
             },
         )
         (item,) = await sonarr.get_queue()
         assert item.media_id == 42
+        assert item.episode_order == (3, 0, 10)
+        assert next(iter(mocked.requests))[1].query["includeEpisode"] == "true"
 
     async def test_media_state_uses_episode_file(
         self, sonarr: SonarrClient, mocked: Any

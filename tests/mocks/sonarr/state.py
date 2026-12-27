@@ -227,6 +227,7 @@ class SonarrState:
             "id": item.id,
             "seriesId": item.series_id,
             "episodeId": item.episode_id,
+            "episode": self.episode_to_dict(self.episodes[item.episode_id]),
             "title": item.title,
             "downloadId": item.download_id,
             "status": item.status,
