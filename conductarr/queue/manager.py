@@ -320,7 +320,7 @@ class QueueManager:
         if item.id is not None:
             await self._repo.upsert_job_map(nzo_id, item.id, virtual_queue or "")
         _LOGGER.info(
-            "Resolved nzo_id=%s â†’ %s '%s' (id=%s%s) â†’ queue=%s%s",
+            "Resolved nzo_id=%s → %s '%s' (id=%s%s) → queue=%s%s",
             nzo_id,
             source,
             queue_item.title,
@@ -462,7 +462,7 @@ class QueueManager:
                 )
                 log = _LOGGER.info if success else _LOGGER.warning
                 log(
-                    "Job %s finished (%s) â†’ %s/%s%s",
+                    "Job %s finished (%s) → %s/%s%s",
                     nzo_id,
                     status,
                     item.source,
