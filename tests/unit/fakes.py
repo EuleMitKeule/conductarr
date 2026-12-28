@@ -32,6 +32,7 @@ from conductarr.db.database import Database
 class FakeJob:
     nzo_id: str
     status: str = "Downloading"
+    cat: str = "*"
 
 
 class FakeSab(SABnzbdClient):
@@ -44,8 +45,8 @@ class FakeSab(SABnzbdClient):
         self.calls: list[tuple[str, ...]] = []
         self.offline = False
 
-    def add(self, nzo_id: str, status: str = "Downloading") -> None:
-        self.jobs.append(FakeJob(nzo_id, status))
+    def add(self, nzo_id: str, status: str = "Downloading", cat: str = "*") -> None:
+        self.jobs.append(FakeJob(nzo_id, status, cat))
 
     def finish(self, nzo_id: str, status: str = "Completed") -> None:
         self.jobs = [j for j in self.jobs if j.nzo_id != nzo_id]
@@ -76,7 +77,7 @@ class FakeSab(SABnzbdClient):
                 QueueSlot(
                     nzo_id=j.nzo_id,
                     filename=j.nzo_id,
-                    cat="*",
+                    cat=j.cat,
                     priority="Normal",
                     status=j.status,
                     index=i,

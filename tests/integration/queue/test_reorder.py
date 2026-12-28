@@ -173,15 +173,15 @@ async def test_same_priority_order_stays_stable(
     assert by_index[1]["nzo_id"] == nzo_b
 
 
-async def test_unknown_jobs_go_to_back(
+async def test_unknown_jobs_keep_position(
     sabnzbd_control: SABnzbdControlClient,
     radarr_control: RadarrControlClient,
     orchestrator: Orchestrator,
 ) -> None:
-    """A SABnzbd job with no Radarr/Sonarr match is pushed behind mapped jobs."""
+    """A SABnzbd job with no Radarr/Sonarr match keeps its position."""
     await radarr_control.add_movie(title="Known Film", tmdb_id=3001, tags=["request"])
 
-    # Unknown job added first → starts at index 0.
+    # Unknown job added first â†’ starts at index 0.
     nzo_unknown = await sabnzbd_control.start_job(
         filename="Mystery.File.nzb", cat="misc"
     )
@@ -194,8 +194,7 @@ async def test_unknown_jobs_go_to_back(
     state = await sabnzbd_control.get_state()
     by_index = _jobs_by_index(state)
 
-    assert by_index[0]["nzo_id"] == nzo_known, "Mapped job must be at slot 0"
-    assert by_index[1]["nzo_id"] == nzo_unknown, "Unknown job must be at slot 1"
+    assert [by_index[i]["nzo_id"] for i in sorted(by_index)] == [nzo_unknown, nzo_known]
 
 
 async def test_reorder_is_idempotent(
@@ -221,14 +220,14 @@ async def test_reorder_is_idempotent(
     await radarr_control.release_movie(tmdb_id=4001, nzo_id=nzo_low)
     await radarr_control.release_movie(tmdb_id=4002, nzo_id=nzo_high)
 
-    # First poll: queue is out of order → switch() must be called at least once.
+    # First poll: queue is out of order â†’ switch() must be called at least once.
     await orchestrator.poll_once()
     state_after_first = await sabnzbd_control.get_state()
     assert state_after_first["switch_call_count"] >= 1, (
         "Expected switch() on first poll"
     )
 
-    # Second poll: queue is already in the correct order → no additional switch() calls.
+    # Second poll: queue is already in the correct order â†’ no additional switch() calls.
     await orchestrator.poll_once()
     state_after_second = await sabnzbd_control.get_state()
     assert (
@@ -267,9 +266,11 @@ async def test_three_queues_correct_order(
     state = await sabnzbd_control.get_state()
     by_index = _jobs_by_index(state)
 
-    assert by_index[0]["nzo_id"] == nzo_high, "user_requests job must be first"
-    assert by_index[1]["nzo_id"] == nzo_mid, "german_upgrade job must be second"
-    assert by_index[2]["nzo_id"] == nzo_unknown, "Unknown job must be last"
+    assert [by_index[i]["nzo_id"] for i in sorted(by_index)] == [
+        nzo_unknown,
+        nzo_high,
+        nzo_mid,
+    ]
 
 
 async def test_only_slot0_downloading_after_reorder(
@@ -321,7 +322,7 @@ async def test_next_job_starts_when_top_finishes(
     await radarr_control.release_movie(tmdb_id=7001, nzo_id=nzo_high)
     await radarr_control.release_movie(tmdb_id=7002, nzo_id=nzo_low)
 
-    # First poll: nzo_high → slot 0 (active), nzo_low → slot 1 (paused).
+    # First poll: nzo_high â†’ slot 0 (active), nzo_low â†’ slot 1 (paused).
     await orchestrator.poll_once()
 
     state_mid = await sabnzbd_control.get_state()
@@ -335,7 +336,7 @@ async def test_next_job_starts_when_top_finishes(
     await sabnzbd_control.finish_job(nzo_high)
     await radarr_control.finish_movie(tmdb_id=7001)
 
-    # Second poll: nzo_low is now the only slot → must be resumed automatically.
+    # Second poll: nzo_low is now the only slot â†’ must be resumed automatically.
     await orchestrator.poll_once()
 
     state_final = await sabnzbd_control.get_state()

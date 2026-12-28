@@ -12,7 +12,7 @@
 [![Code Smells](https://sonarcloud.io/api/project_badges/measure?project=EuleMitKeule_conductarr&metric=code_smells)](https://sonarcloud.io/summary/new_code?id=EuleMitKeule_conductarr)
 [![Technical Debt](https://sonarcloud.io/api/project_badges/measure?project=EuleMitKeule_conductarr&metric=sqale_index)](https://sonarcloud.io/summary/new_code?id=EuleMitKeule_conductarr)
 
-🎼 Priority-based download queue orchestrator for Radarr, Sonarr & SABnzbd — automatically manages and reorders your download queue across multiple priority tiers.
+ðŸŽ¼ Priority-based download queue orchestrator for Radarr, Sonarr & SABnzbd â€” automatically manages and reorders your download queue across multiple priority tiers.
 
 ---
 
@@ -21,8 +21,8 @@
 
 Conductarr sits between Radarr/Sonarr and SABnzbd and does two things:
 
-- **Queue ordering** — every SABnzbd job is mapped to a *virtual queue* (e.g. *user requests*, *other*, *upgrades*) via tag matchers.  The SABnzbd queue is kept in priority order, and by default only the top job downloads while the rest are paused.  Conductarr-initiated upgrades always sort below everything else.
-- **Gradual library upgrades** — for queues with an `upgrade` section, conductarr walks your whole library, finds movies/episodes whose file does not yet satisfy your `accept_conditions` (e.g. one of the German-audio custom formats), runs an interactive search through the Arr, and grabs the best release that is a real improvement — one item at a time, rate-limited, and only when nothing else is downloading.
+- **Queue ordering** â€” each SABnzbd job matched to Radarr or Sonarr is mapped to a *virtual queue* (e.g. *user requests*, *other*, *upgrades*) via tag matchers.  The SABnzbd queue is kept in priority order, and by default only the top managed job downloads while other managed jobs are paused.  Conductarr-initiated upgrades always sort below everything else.
+- **Gradual library upgrades** â€” for queues with an `upgrade` section, conductarr walks your whole library, finds movies/episodes whose file does not yet satisfy your `accept_conditions` (e.g. one of the German-audio custom formats), runs an interactive search through the Arr, and grabs the best release that is a real improvement â€” one item at a time, rate-limited, and only when nothing else is downloading.
 
 Radarr/Sonarr themselves never need to upgrade anything; conductarr decides *what* to grab, the Arr does the actual import.
 
@@ -37,7 +37,7 @@ Conductarr is built so that it cannot damage your library or disturb normal down
 | Never deletes anything | The clients have no delete/remove methods at all (enforced by a unit test). The only writes are: SABnzbd `switch`/`pause`/`resume` of single jobs, and Arr `POST /release` for one selected release. |
 | Never touches torrents | Only releases with `protocol: usenet` are considered; unknown protocols are rejected. |
 | Never grabs the wrong item | Releases the Arr mapped to a different movie/episode are dropped. Season packs are used when they are the best option, but only if the Arr confirmed they contain the searched episode; the other episodes of a grabbed pack are not searched meanwhile (`allow_season_packs: false` disables packs). |
-| Respects Arr rejections | Only the "not an upgrade / cutoff met" family of rejections (which exist because the Arr itself may not upgrade) is overridden. Anything else — wrong quality, language, size, restricted terms, "already in queue" — blocks the release. |
+| Respects Arr rejections | Only the "not an upgrade / cutoff met" family of rejections (which exist because the Arr itself may not upgrade) is overridden. Anything else â€” wrong quality, language, size, restricted terms, "already in queue" â€” blocks the release. |
 | No downgrades | The release must beat the current custom-format score (`min_score_increase`) and may not have a lower resolution than the current file. |
 | Never retries a bad release | Every grabbed release title is remembered per item and never grabbed again (e.g. after a failed import). |
 | User downloads first | Upgrades wait while any other job is in SABnzbd (`defer_to_other_downloads`), sort last (`upgrades_last`) and are limited by `max_active`. Jobs you paused yourself are never resumed; everything conductarr paused is resumed on shutdown (SIGTERM). |
@@ -68,7 +68,7 @@ services:
     command: conductarr watch
 ```
 
-Conductarr only needs its own config directory — it never needs access to your media or download folders.
+Conductarr only needs its own config directory â€” it never needs access to your media or download folders.
 
 Place a `conductarr.yml` inside the config directory; [`config.example.yml`](config.example.yml) documents every option.  Unknown keys are rejected at startup, so typos cannot silently disable a safety setting.
 
@@ -102,12 +102,14 @@ Two independent loops run every `poll_interval`:
 3. Finalise jobs that left the queue once SABnzbd history reports `Completed`/`Failed` (post-processing is waited for).  Jobs deleted without history are released after 30 minutes.
 4. Reorder by virtual-queue rank and keep one job active. Within each queue, Sonarr downloads for the same series and season are ordered by episode number. Multi-episode downloads use their earliest episode. Missing episodes do not block later ones.
 
+Jobs without a Radarr or Sonarr match stay under your control in SABnzbd, regardless of category. Conductarr leaves their positions and pause states alone. It sorts managed jobs on each side independently and selects one active managed job across the whole queue. A job that later matches an Arr becomes managed. Pauses left on unmatched jobs by older versions are released once.
+
 **Upgrade loop** (per upgrade queue)
 
 1. Rescan the libraries every `rescan_interval`: every movie/episode with a file becomes a candidate, including items that were first downloaded as a user request.
 2. Skip if `max_active` grabs are in flight, SABnzbd is paused/low on space, other downloads are waiting, or the search budget is used.
 3. Walk candidates from a persisted cursor; items that already satisfy the conditions, have no file or are downloading are skipped without searching.
-4. Search the first real candidate, run the [selection pipeline](conductarr/upgrade/selection.py) (usenet → conditions → mapping → rejections → downloadable → blocklist → resolution → score) and grab the best remaining release.
+4. Search the first real candidate, run the [selection pipeline](conductarr/upgrade/selection.py) (usenet â†’ conditions â†’ mapping â†’ rejections â†’ downloadable â†’ blocklist â†’ resolution â†’ score) and grab the best remaining release.
 
 The grab is recorded in the database *before* the Arr is asked to grab it, so a download can never go untracked.
 

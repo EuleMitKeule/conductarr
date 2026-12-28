@@ -24,6 +24,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import groupby
 
 from conductarr.clients.arr import ArrClient
 from conductarr.clients.release import ArrQueueItem
@@ -319,7 +320,7 @@ class QueueManager:
         if item.id is not None:
             await self._repo.upsert_job_map(nzo_id, item.id, virtual_queue or "")
         _LOGGER.info(
-            "Resolved nzo_id=%s → %s '%s' (id=%s%s) → queue=%s%s",
+            "Resolved nzo_id=%s â†’ %s '%s' (id=%s%s) â†’ queue=%s%s",
             nzo_id,
             source,
             queue_item.title,
@@ -461,7 +462,7 @@ class QueueManager:
                 )
                 log = _LOGGER.info if success else _LOGGER.warning
                 log(
-                    "Job %s finished (%s) → %s/%s%s",
+                    "Job %s finished (%s) â†’ %s/%s%s",
                     nzo_id,
                     status,
                     item.source,
@@ -505,11 +506,31 @@ class QueueManager:
     ) -> None:
         if not sab_queue.slots:
             return
-        dry_run = self._config.dry_run
         current_slots = sorted(sab_queue.slots, key=lambda s: s.index)
+        # Manual jobs are fixed boundaries. Never switch an Arr job across one.
+        blocks: list[list[QueueSlot]] = []
+        for unknown, block in groupby(
+            current_slots, key=lambda s: entries[s.nzo_id].unknown
+        ):
+            if unknown:
+                for slot in block:
+                    if (
+                        slot.nzo_id not in self._paused_by_us
+                        or sab_queue.paused
+                        or self._config.dry_run
+                    ):
+                        continue
+                    # Release pauses left by older versions exactly once.
+                    if slot.status == "Paused":
+                        await self._resume(slot.nzo_id, "unmanaged job")
+                    else:
+                        await self._repo.remove_paused_job(slot.nzo_id)
+                        self._paused_by_us.discard(slot.nzo_id)
+                continue
+            blocks.append(list(block))
+        managed = [slot for block in blocks for slot in block]
         desired = [
-            s.nzo_id
-            for s in sorted(current_slots, key=lambda s: self._sort_key(s, entries))
+            s.nzo_id for s in sorted(managed, key=lambda s: self._sort_key(s, entries))
         ]
         # Only exchange positions belonging to the same season and queue.
         groups: dict[tuple[str | None, int, int], list[int]] = {}
@@ -525,30 +546,16 @@ class QueueManager:
             )
             for i, job in zip(positions, jobs, strict=True):
                 desired[i] = job
-        current = [s.nzo_id for s in current_slots]
-
-        if desired != current:
-            live = list(current)
-            for i, target in enumerate(desired):
-                if live[i] == target:
-                    continue
-                other = live[i]
-                if dry_run:
-                    _LOGGER.info("[dry-run] would move %s above %s", target, other)
-                else:
-                    try:
-                        await self._sab.switch(target, other)
-                    except Exception:
-                        _LOGGER.exception("Failed to move %s above %s", target, other)
-                        return
-                    _LOGGER.info("Reorder: moved %s to position %d", target, i)
-                live.remove(target)
-                live.insert(i, target)
+        # Enforce the global Arr priority even across manual boundaries.
+        order = {job: i for i, job in enumerate(desired)}
+        for slots in blocks:
+            if not await self._reorder_block([s.nzo_id for s in slots], order):
+                return
 
         if sab_queue.paused:
             return  # whole queue paused (by the user or SABnzbd itself)
         if not self._config.enforce_single_download:
-            await self._resume_all_paused_by_us(sab_queue)
+            await self._resume_all_paused_by_us(managed)
             return
 
         slot_by_id = {s.nzo_id: s for s in sab_queue.slots}
@@ -565,8 +572,33 @@ class QueueManager:
             elif slot.status in PAUSABLE_STATUSES:
                 await self._pause(nzo_id, slot.status)
 
-    async def _resume_all_paused_by_us(self, sab_queue: Queue) -> None:
-        for slot in sab_queue.slots:
+    async def _reorder_block(
+        self, current: list[str], positions: dict[str, int]
+    ) -> bool:
+        desired = sorted(current, key=positions.__getitem__)
+        dry_run = self._config.dry_run
+        if desired != current:
+            live = list(current)
+            for i, target in enumerate(desired):
+                if live[i] == target:
+                    continue
+                other = live[i]
+                if dry_run:
+                    _LOGGER.info("[dry-run] would move %s above %s", target, other)
+                else:
+                    try:
+                        await self._sab.switch(target, other)
+                    except Exception:
+                        _LOGGER.exception("Failed to move %s above %s", target, other)
+                        return False
+                    _LOGGER.info("Reorder: moved %s to block position %d", target, i)
+                live.remove(target)
+                live.insert(i, target)
+
+        return True
+
+    async def _resume_all_paused_by_us(self, slots: list[QueueSlot]) -> None:
+        for slot in slots:
             if slot.nzo_id in self._paused_by_us and slot.status == "Paused":
                 await self._resume(slot.nzo_id, "single-download mode disabled")
 

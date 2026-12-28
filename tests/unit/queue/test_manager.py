@@ -126,29 +126,55 @@ async def test_late_first_episode_preempts_after_restart(h: Harness) -> None:
     assert h.sab.status_of("two") == "Paused"
 
 
-async def test_request_moves_above_upgrade_and_unknown(h: Harness) -> None:
+@pytest.mark.parametrize("category", ["*", "", "Games", "movies"])
+async def test_direct_nzb_is_manually_controlled(h: Harness, category: str) -> None:
+    h.episode("tv", 1)
+    h.sab.add("user-paused", status="Paused", cat=category)
+    h.sab.add("game", cat=category)
+    await h.manager.run_cycle()
+    h.sab.jobs.reverse()
+    h.sab.jobs[1].status = "Downloading"
+    await h.manager.run_cycle()
+    assert h.sab.order == ["game", "user-paused", "tv"]
+    assert not h.sab.write_calls
+
+
+async def test_previously_paused_direct_nzb_resumes_after_update(h: Harness) -> None:
+    h.arr_job("movie", 1, tags=["request"], has_file=False)
+    h.sab.add("game", status="Paused")
+    await h.repo.add_paused_job("game")
+    await h.manager.load_state()
+    await h.manager.run_cycle()
+    assert h.sab.status_of("game") == "Downloading"
+    assert h.sab.status_of("movie") == "Downloading"
+    h.sab.jobs[1].status = "Paused"
+    await h.manager.run_cycle()
+    assert h.sab.status_of("game") == "Paused"
+
+
+async def test_manual_slot_stays_fixed_between_managed_jobs(h: Harness) -> None:
     await _grabbed_item(h, 1)
     h.arr_job("nzo_upgrade", 1)
-    h.sab.add("nzo_manual")  # added directly to SABnzbd by the user
+    h.sab.add("nzo_manual", cat="movies")
     h.arr_job("nzo_request", 2, tags=["request"], has_file=False)
 
     await h.manager.run_cycle()
 
-    assert h.sab.order == ["nzo_request", "nzo_manual", "nzo_upgrade"]
+    assert h.sab.order == ["nzo_upgrade", "nzo_manual", "nzo_request"]
     assert h.sab.status_of("nzo_request") == "Downloading"
-    assert h.sab.status_of("nzo_manual") == "Paused"
+    assert h.sab.status_of("nzo_manual") == "Downloading"
     assert h.sab.status_of("nzo_upgrade") == "Paused"
 
 
 async def test_upgrades_last_can_be_disabled() -> None:
     h = await _build(upgrades_last=False)
     await _grabbed_item(h, 1)
-    h.sab.add("nzo_manual")
+    h.arr_job("fallback", 2, has_file=False)
     h.arr_job("nzo_upgrade", 1)
 
     await h.manager.run_cycle()
 
-    assert h.sab.order == ["nzo_upgrade", "nzo_manual"]
+    assert h.sab.order == ["nzo_upgrade", "fallback"]
     await h.db.disconnect()
 
 

@@ -4,10 +4,10 @@ conductarr:
   # Start with dry_run: true on a new setup. conductarr then logs what it
   # would reorder, pause and grab, but never touches SABnzbd or the Arrs.
   dry_run: false
-  # Keep exactly one job downloading; all others are paused (and resumed on
-  # shutdown). Jobs you paused yourself are never resumed.
+  # Keep one Arr job downloading. Other Arr jobs are paused (and resumed on
+  # shutdown). Direct SABnzbd jobs stay under your control.
   enforce_single_download: true
-  # Upgrade jobs always sort below every other job (requests, RSS, manual NZBs).
+  # Upgrade jobs always sort below every other job (requests, RSS).
   upgrades_last: true
   # No new upgrades while SABnzbd reports less free space than this.
   min_free_space_gb: 20
